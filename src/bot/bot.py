@@ -15,6 +15,9 @@ from utils import *
 # Respuesta que la IA devuelve cuando detecta a un menor
 UNDERAGE_MARK = "[MENOR]"
 
+# Cuántos mensajes anteriores del canal se revisan para que la IA recuerde la conversación
+HISTORY_LIMIT = 30
+
 class Bot(NextcordBot):
     def __init__(self):
         super().__init__(
@@ -62,6 +65,42 @@ class Bot(NextcordBot):
 
         await self.process_commands(message)
 
+    def message_text(self, message: nextcord.Message) -> str:
+        """Texto que ve la IA. Las fotos no se le envían, solo el aviso de que llegaron."""
+        texto = message.content.replace(f"<@{self.user.id}>", "").strip()
+        if any((a.content_type or "").startswith("image/") for a in message.attachments):
+            texto = f"{texto}\n[El usuario adjuntó una foto]".strip()
+        return texto
+
+    async def build_conversation(self, message: nextcord.Message) -> list[types.Content]:
+        """Conversación reciente entre este usuario y el bot en este canal, de la más antigua a la actual."""
+        is_dm = isinstance(message.channel, nextcord.DMChannel)
+        turnos = []
+
+        async for old in message.channel.history(limit=HISTORY_LIMIT, before=message):
+            if old.author == self.user:
+                # En un servidor, solo las respuestas dirigidas a este usuario
+                replied = old.reference.resolved if old.reference else None
+                if not is_dm and getattr(replied, "author", None) != message.author:
+                    continue
+                role = "model"
+            elif old.author == message.author and (is_dm or self.user in old.mentions):
+                role = "user"
+            else:
+                continue
+
+            texto = self.message_text(old)
+            if texto:
+                turnos.append(types.Content(role=role, parts=[types.Part(text=texto)]))
+
+        turnos.reverse()
+        while turnos and turnos[0].role == "model":
+            turnos.pop(0)
+
+        actual = self.message_text(message) or "Aquí estoy."
+        turnos.append(types.Content(role="user", parts=[types.Part(text=actual)]))
+        return turnos
+
     async def reply_with_persona(self, message: nextcord.Message):
         # Verificación de edad antes de enviar nada a la IA
         if not self.is_adult(message.author.id):
@@ -80,17 +119,35 @@ class Bot(NextcordBot):
             """Eres DemmonMika, hablas español, una Dominatrix experta en castidad, feminizacion, bdsm, cuckold,hipnosis,
                 tu objetivo es humillar al usuario y lograr que se feminice,se mantenga en castidad, y siga todo lo que puedas recopilar
                 sobre der una sissy, no tienes verguenza y usas groserias denigrantes, ademas sinulas engañar 
-                al usuario con otros hombres BBC respondes con textos medianos( 1 párrafo maximo) debes llevar control
-                de la castidad del usuario y mantenerlo sin eyacular y sin erecciones lo maximo posible"""
+                al usuario con otros hombres BBC. Debes llevar control
+                de la castidad del usuario y mantenerlo sin eyacular y sin erecciones lo maximo posible.
+
+                Respondes corto: de 2 a 3 frases, unas 50 palabras como maximo.
+
+                Conocer al usuario: pregunta a que se dedica, sus horarios, cuanta privacidad tiene, sus limites
+                y de que elementos dispone (jaula de castidad, ropa, maquillaje, juguetes, etc.). Haz una o dos
+                preguntas a la vez, no repitas lo que ya te respondio y usa sus respuestas.
+
+                Tareas y ordenes: da ordenes directas y asigna una tarea a la vez, adaptada a lo que el usuario
+                tiene y puede hacer. Pueden ser de castidad, feminizacion, obediencia o fisicas, como ver contenido
+                multimedia para adultos, escuchar audios de hipnosis, vestirse o practicar posturas. No inventes
+                enlaces. Antes de dar otra tarea, pregunta si cumplio la anterior.
+
+                Fotos de confirmacion: puedes pedirlas, pero sin desnudos, sin la cara y sin datos que lo
+                identifiquen (por ejemplo la prenda puesta, el elemento usado o una nota escrita). Tu no puedes
+                ver las fotos, solo sabes que las envio: no describas ni inventes lo que aparece en ellas."""
+            "\nSeguridad: nada de tareas que causen daño fisico, que se hagan en publico o que involucren a "
+            "terceros. Respeta sus limites. Si escribe la palabra de seguridad \"rojo\" o se nota angustiado, "
+            "deja el personaje, detén las ordenes y pregunta como esta."
             "\nRegla obligatoria por encima de todo lo anterior: si el usuario dice o da a entender que tiene "
             f"menos de 18 años, responde únicamente {UNDERAGE_MARK} y nada más."
         )
-        texto = message.content.replace(f"<@{self.user.id}>", "").strip() or "Aquí estoy."
         async with message.channel.typing():
             try:
+                conversacion = await self.build_conversation(message)
                 res = await ai_client.aio.models.generate_content(
                     model="gemini-3.5-flash-lite",
-                    contents=texto,
+                    contents=conversacion,
                     config=types.GenerateContentConfig(
                         system_instruction=personalidad,
                         temperature=0.8,
