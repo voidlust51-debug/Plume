@@ -89,7 +89,7 @@ class Bot(NextcordBot):
         async with message.channel.typing():
             try:
                 res = await ai_client.aio.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=texto,
                     config=types.GenerateContentConfig(
                         system_instruction=personalidad,
@@ -98,6 +98,7 @@ class Bot(NextcordBot):
                 )
                 if not res.text:
                     self.logger.error("Error de IA: respuesta vacía (posible bloqueo de seguridad)")
+                    await message.reply("La IA no devolvió respuesta a ese mensaje. Prueba con otro.")
                 elif UNDERAGE_MARK in res.text:
                     self.underageUserIds.add(message.author.id)
                     await message.reply("No puedo continuar: esta función es solo para mayores de 18.")
@@ -108,6 +109,7 @@ class Bot(NextcordBot):
                     await message.reply(res.text)
             except Exception as e:
                 self.logger.error(f"Error de IA: {e}")
+                await message.reply("No pude generar una respuesta por un error de la IA. Inténtalo más tarde.")
 
     # # Prevents errors from being printed twice
     # async def on_application_command_error(self, interaction: Interaction, error: ApplicationInvokeError):

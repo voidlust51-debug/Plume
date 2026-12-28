@@ -182,7 +182,7 @@ class SpeechCommands(Cog):
         if message.author.id == self.bot.user.id or self.bannedWords is None:
             return
                 
-        bannedWords = self.bannedWords[message.author.id]
+        bannedWords = self.bannedWords.get(message.author.id)
 
         if bannedWords is None:
             return
