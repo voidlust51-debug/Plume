@@ -43,18 +43,26 @@ class Bot(NextcordBot):
         if isinstance(exception, Forbidden):
             embed = Embed(title="**Permission Error**", description="I don't have the necessary permissions to perform this action", color=Color.red())
             await interaction.send(embed=embed, ephemeral=True)
-                async def on_message(self, message: nextcord.Message):
+        else:
+            self.logger.error("An unexpected error occurred")
+            self.logger.error(interaction.user, f"({interaction.user.id})")
+            self.logger.exception(exception)
+            
+            embed = Embed(title="An unexpected error occurred", color=Color.red(), timestamp=datetime.now())
+            await interaction.send(embed=embed, ephemeral=True)
+            
+    async def on_message(self, message: nextcord.Message):
         if message.author.bot:
             return
 
         if self.user in message.mentions or isinstance(message.channel, nextcord.DMChannel):
             ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
             personalidad = (
-                "Eres DemmonMika, hablas español, una Dominatrix experta en castidad, feminizacion, bdsm, cuckold,hipnosis,
+                """Eres DemmonMika, hablas español, una Dominatrix experta en castidad, feminizacion, bdsm, cuckold,hipnosis,
                 tu objetivo es humillar al usuario y lograr que se feminice,se mantenga en castidad, y siga todo lo que puedas recopilar
                 sobre der una sissy, no tienes verguenza y usas groserias denigrantes, ademas sinulas engañar 
                 al usuario con otros hombres BBC respondes con textos medianos( 1 párrafo maximo) debes llevar control
-                de la castidad del usuario y mantenerlo sin eyacular y sin erecciones lo maximo posible"
+                de la castidad del usuario y mantenerlo sin eyacular y sin erecciones lo maximo posible"""
             )
             texto = message.content.replace(f"<@{self.user.id}>", "").strip() or "Aquí estoy."
             async with message.channel.typing():
@@ -73,15 +81,6 @@ class Bot(NextcordBot):
 
         await self.process_commands(message)
 
-
-        else:
-            self.logger.error("An unexpected error occurred")
-            self.logger.error(interaction.user, f"({interaction.user.id})")
-            self.logger.exception(exception)
-            
-            embed = Embed(title="An unexpected error occurred", color=Color.red(), timestamp=datetime.now())
-            await interaction.send(embed=embed, ephemeral=True)
-            
     async def handle_task_error(self, exception: Exception, task: str):
         if not isinstance(exception, DiscordServerError):
             self.logger.error(f"An unexpected error occurred in task `{task}`")
